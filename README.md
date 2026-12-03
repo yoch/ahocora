@@ -1,12 +1,16 @@
 # ahocora
 
+[![CI](https://github.com/yoch/ahocora/actions/workflows/wheels.yml/badge.svg)](https://github.com/yoch/ahocora/actions/workflows/wheels.yml)
+[![PyPI](https://img.shields.io/pypi/v/ahocora.svg)](https://pypi.org/project/ahocora/)
+
 A fast **Aho-Corasick** implementation for multi-pattern string matching in
 Python, with an optional native C/SIMD backend (`_ahocora.c`) and an optimized
 pure-Python fallback (`ahocora.py`).
 
 - Works out of the box as a single pure-Python file (`ahocora.py`, standard
-  library only), or compiles an optional C/SIMD extension (`_ahocora`) with
-  automatic runtime CPU dispatch (AVX-512 VBMI/BW, AVX2, Wu-Manber, L1 Flat DFA).
+  library only), or with a compiled C extension (`_ahocora`) that picks the
+  fastest code path for the CPU at runtime: AVX-512 (VBMI/BW) or AVX2 SIMD
+  prefilters, Wu-Manber skip tables, and a flat cache-friendly DFA.
 - Reports all matches, including overlapping ones, as `(word, start_index)` pairs.
 - Works on `str`, `bytes`/`bytearray`/`memoryview`, or any sequence of hashable
   symbols (for example lists of tokens).
@@ -15,20 +19,17 @@ pure-Python fallback (`ahocora.py`).
 
 ## Install
 
-To install with the optional native C/SIMD acceleration (falls back to pure
-Python if no C compiler is available):
-
 ```bash
-pip install .
+pip install ahocora
 ```
 
-Or build the extension in place for local development:
+Pre-built wheels with the native extension are published for CPython 3.9+ on
+Linux (x86-64, ARM64; glibc and musl), macOS (Intel, Apple Silicon) and
+Windows (x86-64, ARM64). On other platforms pip builds from source, and if no
+C compiler is available the install still succeeds with the pure-Python
+backend only.
 
-```bash
-python setup.py build_ext --inplace
-```
-
-You can also copy `ahocora.py` directly into your project (Python 3.9+, zero
+You can also copy `ahocora.py` into your project (Python 3.9+, no
 dependencies) to use the pure-Python backend alone.
 
 ## Usage
@@ -85,6 +86,28 @@ must be hashable, so use tuples:
 - `stats()` returns a dictionary describing the active backend, engine,
   prefilter, word count, state count, and alphabet class count.
 
+### Backends
+
+`AC` uses the native backend when the `_ahocora` extension is available and
+the words are all `str` or all `bytes`; the text can then be a `str`, `bytes`,
+`bytearray` or a 1-D contiguous byte `memoryview`. Everything else (token
+sequences, mixed word types, strings with lone surrogates, strided or typed
+memoryviews) goes through the pure-Python engine, with identical results.
+`stats()` tells you which one is used:
+
+```python
+>>> ac = AC()
+>>> ac.add_all(['he', 'she', 'his', 'hers'])
+>>> ac.build()
+>>> ac.stats()['backend'] in ('native', 'python')
+True
+
+```
+
+The SIMD level is detected once, when the module is imported: AVX-512 VBMI,
+then AVX-512BW, then AVX2 on x86-64; other CPUs use the scalar engine with
+`memchr` and Wu-Manber prefilters.
+
 Wrong usage (adding a word after `build()`, adding an empty word, double
 `build()`, searching before `build()`) raises `AssertionError` consistently,
 including under `python -O`.
@@ -123,13 +146,30 @@ The original implementation was inspired by
 [this article](https://medium.com/100-days-of-algorithms/day-34-aho-corasick-4b9f439d4712)
 from the *100 days of algorithms* series.
 
-## Tests
-
-The examples in this README are doctests:
+## Development
 
 ```bash
-python -m doctest -v README.md
+pip install -e . pytest        # builds the extension in place
+python -m pytest               # both backends, against a brute-force oracle
+python -m doctest README.md    # the examples above
 ```
+
+The test suite runs every check on the native and the pure-Python backend,
+including texts placed against inaccessible memory pages to catch SIMD reads
+past the end of a buffer. Set `AHOCORA_REQUIRE_NATIVE=1` to make it fail when
+the extension did not build.
+
+### Releasing
+
+CI builds and tests the wheels and the sdist on every push and pull request
+(`.github/workflows/wheels.yml`). To publish, bump `version` in
+`pyproject.toml`, then push a matching tag:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The tagged build is uploaded to PyPI through Trusted Publishing.
 
 ## License
 
