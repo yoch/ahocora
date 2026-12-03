@@ -25,6 +25,9 @@ jobs:
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-15-intel, macos-latest]
     steps:
       - uses: actions/checkout@v7
+      - name: CPU SIMD features (the tests exercise the highest level available)
+        if: runner.os == 'Linux'
+        run: grep -m1 -o -w -E 'avx2|avx512bw|avx512vl|avx512_vbmi|asimd' /proc/cpuinfo | sort -u | tr '\n' ' '
       - uses: pypa/cibuildwheel@v4.3.5
       - uses: actions/upload-artifact@v7
         with:

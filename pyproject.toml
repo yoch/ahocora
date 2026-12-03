@@ -28,8 +28,7 @@ Repository = "https://github.com/yoch/ahocora"
 Issues = "https://github.com/yoch/ahocora/issues"
 
 [tool.cibuildwheel]
-# CPython wheels only: the extension targets the CPython C API.
-skip = ["pp*", "gp*"]
+# CPython wheels only (cibuildwheel leaves PyPy and GraalPy disabled by default).
 test-requires = ["pytest"]
 test-sources = ["tests", "README.md"]
 test-command = "python -m pytest -q tests"
