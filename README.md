@@ -195,14 +195,6 @@ inaccessible memory pages, so that any SIMD read past the end of a buffer
 crashes the test. Set `AHOCORA_REQUIRE_NATIVE=1` to make the tests fail if the
 C extension is missing.
 
-**Releasing.** CI builds and tests the wheels and the source distribution on
-every push. To publish a version, update `version` in `pyproject.toml`, then
-push a matching tag; CI uploads it to PyPI.
-
-```bash
-git tag vX.Y.Z && git push origin vX.Y.Z
-```
-
 ## See also
 
 [pyahocorasick](https://github.com/WojciechMula/pyahocorasick) is another
