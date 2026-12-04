@@ -89,9 +89,21 @@ Replace those matches, with a mapping or a function:
 
 ```
 
-`search()` is a generator, handy for large texts. It yields each match as soon
-as its last character is read, so matches come in order of their end
-position; matches that end at the same position come in no particular order.
+To go through matches one at a time, iterate over `search()`. It is a
+generator: it yields each match as soon as its last character is read, so
+matches come in order of their end position, and you can stop at any point
+without scanning the rest of the text.
+
+```python
+>>> for word, index in ac.search('his hers'):
+...     print(word, index)
+his 0
+he 4
+hers 4
+
+```
+
+Matches that end at the same position come in no particular order.
 
 ## Bytes and tokens
 
