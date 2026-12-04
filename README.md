@@ -3,19 +3,19 @@
 [![CI](https://github.com/yoch/ahocora/actions/workflows/wheels.yml/badge.svg)](https://github.com/yoch/ahocora/actions/workflows/wheels.yml)
 [![PyPI](https://img.shields.io/pypi/v/ahocora.svg)](https://pypi.org/project/ahocora/)
 
-A fast **Aho-Corasick** implementation for multi-pattern string matching in
-Python, with an optional native C/SIMD backend (`_ahocora.c`) and an optimized
-pure-Python fallback (`ahocora.py`).
+Find many words in a text in a single pass. `ahocora` is an
+[Aho-Corasick](https://en.wikipedia.org/wiki/Aho%E2%80%93Corasick_algorithm)
+automaton for Python: add your words once, then search any number of texts in
+time linear in their length, however many words you have.
 
-- Works out of the box as a single pure-Python file (`ahocora.py`, standard
-  library only), or with a compiled C extension (`_ahocora`) that picks the
-  fastest code path for the CPU at runtime: AVX-512 (VBMI/BW) or AVX2 SIMD
-  prefilters, Wu-Manber skip tables, and a flat cache-friendly DFA.
-- Reports all matches, including overlapping ones, as `(word, start_index)` pairs.
-- Works on `str`, `bytes`/`bytearray`/`memoryview`, or any sequence of hashable
-  symbols (for example lists of tokens).
-- Two build modes: compact failure-link / L1-compressed mode (default) or
-  explicitly deterministic (`deterministic=True`).
+- **Fast**: a C extension with SIMD acceleration (AVX2, AVX-512) does the work
+  when it is available.
+- **Portable**: everything also works in pure Python, with identical results.
+  The pure-Python engine is a single file with no dependencies.
+- **Complete**: every match is reported, overlapping ones included, along with
+  its position.
+- **Flexible**: searches `str`, `bytes`, or sequences of tokens such as lists of
+  words.
 
 ## Install
 
@@ -23,34 +23,90 @@ pure-Python fallback (`ahocora.py`).
 pip install ahocora
 ```
 
-Pre-built wheels with the native extension are published for CPython 3.9+ on
-Linux (x86-64, ARM64; glibc and musl), macOS (Intel, Apple Silicon) and
-Windows (x86-64, ARM64). On other platforms pip builds from source, and if no
-C compiler is available the install still succeeds with the pure-Python
-backend only.
+Wheels with the C extension are available for CPython 3.9 and later on Linux,
+macOS and Windows (x86-64 and ARM64). Elsewhere, pip builds the extension from
+source; without a C compiler, the install still succeeds and uses pure Python.
 
-You can also copy `ahocora.py` into your project (Python 3.9+, no
-dependencies) to use the pure-Python backend alone.
-
-## Usage
+## Quick start
 
 ```python
 >>> from ahocora import AC
 >>> ac = AC()
->>> for word in ['he', 'she', 'his', 'hers']:
-...     ac.add(word)
+>>> ac.add_all(['he', 'she', 'his', 'hers'])
 >>> ac.build()
 >>> sorted(ac.search('ushers'))
 [('he', 2), ('hers', 2), ('she', 1)]
 
 ```
 
-`search()` is a generator. It yields each match when its last character is
-read, so matches come in order of their end position. Matches that end at
-the same position come in no particular order.
+Each match is a `(word, index)` pair, where `index` is the position of the
+word's first character in the text. Words must all be added before `build()`;
+after that, the automaton can search as many texts as you like.
 
-Words and texts can be sequences of tokens instead of characters. Words
-must be hashable, so use tuples:
+## Searching
+
+```python
+>>> text = 'ushers and his sheep'
+
+```
+
+Get every match, or stop at the first one:
+
+```python
+>>> sorted(ac.search_all(text))
+[('he', 2), ('he', 16), ('hers', 2), ('his', 11), ('she', 1), ('she', 15)]
+>>> ac.find_first(text)
+('she', 1)
+
+```
+
+Count matches, or just check whether there is one, without building a list:
+
+```python
+>>> ac.count(text)
+6
+>>> ac.contains(text), ac.contains('no match')
+(True, False)
+
+```
+
+Keep only non-overlapping matches, preferring the leftmost and then the
+longest:
+
+```python
+>>> ac.search_non_overlapping(text)
+[('she', 1), ('his', 11), ('she', 15)]
+
+```
+
+Replace those matches, with a mapping or a function:
+
+```python
+>>> ac.replace(text, {'she': 'SHE', 'he': 'HE', 'his': 'HIS', 'hers': 'HERS'})
+'uSHErs and HIS SHEep'
+>>> ac.replace(text, str.upper)
+'uSHErs and HIS SHEep'
+
+```
+
+`search()` is a generator, handy for large texts. It yields each match as soon
+as its last character is read, so matches come in order of their end
+position; matches that end at the same position come in no particular order.
+
+## Bytes and tokens
+
+Words and texts can be `bytes`:
+
+```python
+>>> ac = AC()
+>>> ac.add_all([b'GET ', b'POST '])
+>>> ac.build()
+>>> ac.search_all(b'POST /a HTTP/1.1\r\nGET /b')
+[(b'POST ', 0), (b'GET ', 18)]
+
+```
+
+They can also be sequences of tokens. Words must be hashable, so use tuples:
 
 ```python
 >>> ac = AC()
@@ -62,115 +118,100 @@ must be hashable, so use tuples:
 
 ```
 
-### API
+## API
 
-- `AC()` creates an empty automaton.
-- `add(word)` adds a non-empty, hashable word. All words must be added before `build()`.
-- `add_all(words)` adds all words from an iterable before `build()`.
-- `build(deterministic=False)` finishes the automaton. Call it once, before
-  searching. With `deterministic=True`, transitions are materialized for all
-  states (raises `MemoryError` if the native DFA exceeds 512 MiB).
-- `search(text)` is a generator yielding `(word, index)` pairs, where `index`
-  is the position of the word's first character in `text`.
-- `search_all(text)` returns a `list` of all `(word, index)` matches.
-- `search_non_overlapping(text)` returns a `list` of non-overlapping
-  leftmost-longest `(word, index)` matches.
-- `count(text)` returns the total number of matches (including overlaps)
-  without allocating match tuples.
-- `contains(text)` returns `True` if any word occurs in `text` (short-circuits
-  on the first match).
-- `find_first(text)` returns the first `(word, index)` match, or `None`.
-- `replace(text, repl)` performs single-pass leftmost-longest non-overlapping
-  replacement using a mapping `{word: replacement}` or a callable `fn(word)`.
-- `len(ac)` returns the number of unique words added.
-- `stats()` returns a dictionary describing the active backend, engine,
-  prefilter, word count, state count, and alphabet class count.
+| Method | Returns |
+|---|---|
+| `AC()` | An empty automaton. |
+| `add(word)` | Adds a non-empty word. Adding the same word twice has no effect. |
+| `add_all(words)` | Adds every word of an iterable. |
+| `build(deterministic=False)` | Finishes the automaton. Call it once, after adding the words. |
+| `search(text)` | A generator of `(word, index)` matches, overlaps included. |
+| `search_all(text)` | The same matches, as a list. |
+| `find_first(text)` | The match that ends first, or `None`. |
+| `count(text)` | The number of matches. |
+| `contains(text)` | `True` if any word occurs in `text`. |
+| `search_non_overlapping(text)` | A list of non-overlapping matches, leftmost then longest. |
+| `replace(text, repl)` | `text` with those matches replaced, using a mapping `{word: replacement}` or a function `repl(word)`. |
+| `len(ac)` | The number of distinct words. |
+| `stats()` | A dict describing the automaton: backend, engine, prefilter, sizes. |
 
-### Backends
+`AC` objects can be pickled and copied.
 
-`AC` uses the native backend when the `_ahocora` extension is available and
-the words are all `str` or all `bytes`; the text can then be a `str`, `bytes`,
-`bytearray` or a 1-D contiguous byte `memoryview`. Everything else (token
-sequences, mixed word types, strings with lone surrogates, strided or typed
-memoryviews) goes through the pure-Python engine, with identical results.
-`stats()` tells you which one is used:
+Misuse raises `AssertionError`, even under `python -O`: adding a word after
+`build()`, adding an empty word, calling `build()` twice, or searching before
+`build()`.
+
+**`deterministic=True`** precomputes every transition. In pure Python this
+makes searches faster at the cost of memory. The C extension already uses a
+precomputed table when it fits in 32 MiB; with this option it allows up to
+512 MiB, and raises `MemoryError` beyond that.
+
+## How it works
+
+The C extension handles the common case: all words are `str`, or all are
+`bytes`, and the text is a `str`, `bytes`, `bytearray` or contiguous byte
+`memoryview`. Anything else goes through the pure-Python engine, with the same
+results: token sequences, mixed word types, strings with unpaired surrogates,
+strided or typed memoryviews. `stats()['backend']` says which engine an
+automaton uses.
 
 ```python
->>> ac = AC()
->>> ac.add_all(['he', 'she', 'his', 'hers'])
->>> ac.build()
->>> ac.stats()['backend'] in ('native', 'python')
-True
+>>> ac.stats()['backend']
+'python'
 
 ```
 
-The SIMD level is detected once, when the module is imported: AVX-512 VBMI,
-then AVX-512BW, then AVX2 on x86-64; other CPUs use the scalar engine with
-`memchr` and Wu-Manber prefilters.
+On x86-64, the extension picks the best SIMD instructions available when it is
+imported (AVX-512 VBMI, AVX-512BW or AVX2). It uses them to skip quickly over
+parts of the text where no word can start. On other CPUs it uses `memchr` and
+Wu-Manber skip tables instead.
 
-Wrong usage (adding a word after `build()`, adding an empty word, double
-`build()`, searching before `build()`) raises `AssertionError` consistently,
-including under `python -O`.
+**Complexity.** A search takes time linear in the length of the text plus the
+number of matches. Building takes time and memory linear in the total length
+of the words, except with `deterministic=True` or the C extension's
+precomputed table, whose size is the number of states times the number of
+distinct characters used by the words.
 
-**Contract**: words should be `str`, `bytes`, or tuples of hashable tokens.
-Side effects or non-standard behavior in `__hash__`, `__eq__`, or `__iter__`
-(such as mutating the automaton during `add()`, non-deterministic equality, or
-single-use iterators as words) are not supported. A `memoryview` with format
-`'b'` or `'c'` is normalized to unsigned bytes only when all words in the
-automaton are `bytes`; otherwise its raw typed elements are matched.
+## Limitations
 
-## Complexity
-
-- **Build**: In pure-Python default mode (`deterministic=False`), building runs
-  in time and memory linear in the total length of the words, $O(\sum |w|)$
-  (using output suffix links instead of quadratic output-set unions). In the
-  native backend, a temporary trie buffer sized to $O(\sum |w|)$ is allocated
-  during `build()` (which can transiently exceed the final DFA size when many
-  patterns share prefixes, e.g. $O(k \cdot 2^k)$ for all binary strings of
-  length $k$), followed by either a flat DFA in
-  $O(\text{states} \times \text{alphabet\_classes})$ (used automatically up to
-  32 MiB when `deterministic=False`, or up to 512 MiB when `deterministic=True`)
-  or a compact CSR NFA.
-- **Search**: Linear in the length of the text plus the number of matches, with
-  SIMD (AVX-512 VBMI/BW, AVX2) and Wu-Manber skip-ahead prefilters accelerating
-  sparse searches in the native backend.
-
-## Related
-
-[pyahocorasick](https://github.com/WojciechMula/pyahocorasick) is an
-Aho-Corasick library for Python built mainly as a C extension. `ahocora`
-combines a short, readable pure-Python implementation with an optional
-high-throughput C/SIMD backend.
-
-The original implementation was inspired by
-[this article](https://medium.com/100-days-of-algorithms/day-34-aho-corasick-4b9f439d4712)
-from the *100 days of algorithms* series.
+- Words should be `str`, `bytes`, or tuples of hashable tokens. Objects whose
+  `__hash__`, `__eq__` or `__iter__` have side effects are not supported: for
+  example, words that modify the automaton while being added, or iterators
+  that can only be read once.
+- A `memoryview` of format `'b'` or `'c'` is read as unsigned bytes only if all
+  the words are `bytes`. Otherwise its elements are matched as they are.
 
 ## Development
 
 ```bash
-pip install -e . pytest        # builds the extension in place
-python -m pytest               # both backends, against a brute-force oracle
-python -m doctest README.md    # the examples above
+pip install -e . pytest        # builds the C extension in place
+python -m pytest               # tests both engines against a brute-force search
+python -m doctest README.md    # checks the examples in this file
 ```
 
-The test suite runs every check on the native and the pure-Python backend,
-including texts placed against inaccessible memory pages to catch SIMD reads
-past the end of a buffer. Set `AHOCORA_REQUIRE_NATIVE=1` to make it fail when
-the extension did not build.
+The tests run on both engines. They also place texts right next to
+inaccessible memory pages, so that any SIMD read past the end of a buffer
+crashes the test. Set `AHOCORA_REQUIRE_NATIVE=1` to make the tests fail if the
+C extension is missing.
 
-### Releasing
-
-CI builds and tests the wheels and the sdist on every push and pull request
-(`.github/workflows/wheels.yml`). To publish, bump `version` in
-`pyproject.toml`, then push a matching tag:
+**Releasing.** CI builds and tests the wheels and the source distribution on
+every push. To publish a version, update `version` in `pyproject.toml`, then
+push a matching tag; CI uploads it to PyPI.
 
 ```bash
-git tag v0.2.0 && git push origin v0.2.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-The tagged build is uploaded to PyPI through Trusted Publishing.
+## See also
+
+[pyahocorasick](https://github.com/WojciechMula/pyahocorasick) is another
+Aho-Corasick library for Python, written mainly in C.
+
+The first version of `ahocora` was inspired by
+[this article](https://medium.com/100-days-of-algorithms/day-34-aho-corasick-4b9f439d4712)
+from the *100 days of algorithms* series.
 
 ## License
 
-[GPL-3.0](LICENSE).
+[GPL-3.0](LICENSE)
