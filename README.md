@@ -179,11 +179,14 @@ imported (AVX-512 VBMI, AVX-512BW or AVX2). It uses them to skip quickly over
 parts of the text where no word can start. On other CPUs it uses `memchr` and
 Wu-Manber skip tables instead.
 
-**Complexity.** A search takes time linear in the length of the text plus the
-number of matches. Building takes time and memory linear in the total length
-of the words, except with `deterministic=True` or the C extension's
-precomputed table, whose size is the number of states times the number of
-distinct characters used by the words.
+**Complexity.** With *n* the length of the text, *m* the total length of the
+words, *z* the number of matches and *σ* the number of distinct characters in
+the words:
+
+- search: O(*n* + *z*)
+- build: O(*m*)
+- build with a precomputed table (`deterministic=True`, or the C extension's
+  default when the table is small enough): O(*m* · *σ*)
 
 ## Limitations
 
